@@ -1,96 +1,92 @@
-import type { RefreshSessionRepository } from "../../domain/refresh-session/repository.js"
-import type { UserRepository } from "../../domain/user/repository.js"
-import type {
-    AuthService,
-    PasswordHasher,
-    RefreshTokenHasher,
-    TokenSign,
-    TokenVerify
-} from "./auth.types.js"
+import type { AuthService, AuthServiceDeps } from "./auth.types.js";
 
-export function createAuthService(
-    repository: UserRepository,
-    passwordHasher: PasswordHasher,
-    tokenSign: TokenSign,
-    tokenVerify: TokenVerify,
-    sessions: RefreshSessionRepository,
-    refreshTokenHasher: RefreshTokenHasher
-): AuthService {
-    return {
-        async register(input) {
-            const email = input.email.trim().toLowerCase()
-            const existingUser = await repository.getByEmail(email)
-            if (existingUser) {
-                throw new Error("EMAIL_ALREADY_EXISTS")
-            }
+export function createAuthService({
+	users,
+	sessions,
+	passwords,
+	tokens,
+	refreshTtlMs,
+}: AuthServiceDeps): AuthService {
+	return {
+		async register(input) {
+			const email = input.email.trim().toLowerCase();
+			const existingUser = await users.getByEmail(email);
+			if (existingUser) {
+				throw new Error("EMAIL_ALREADY_EXISTS");
+			}
 
-            const passwordHash = await passwordHasher.hash(input.password)
-            const user = await repository.createUser({ email, passwordHash })
-            return { id: user.id, email: user.email }
-        },
+			const passwordHash = await passwords.hash(input.password);
+			const user = await users.createUser({ email, passwordHash });
+			return { id: user.id, email: user.email };
+		},
 
-        async login(input) {
-            const email = input.email.trim().toLowerCase()
-            const user = await repository.getByEmail(email)
-            if (!user || !await passwordHasher.verify(user.passwordHash, input.password)) {
-                throw new Error("INVALID_DATA")
-            }
+		async login(input) {
+			const email = input.email.trim().toLowerCase();
+			const user = await users.getByEmail(email);
+			if (
+				!user ||
+				!(await passwords.verify(user.passwordHash, input.password))
+			) {
+				throw new Error("INVALID_DATA");
+			}
 
-            const accessToken = tokenSign.signAccessToken(user.id)
-            const refreshToken = tokenSign.signRefreshToken(user.id)
-            await sessions.create({
-                userId: user.id,
-                tokenHash: refreshTokenHasher.hash(refreshToken),
-                expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-            })
+			const refreshToken = tokens.signRefresh(user.id);
+			await sessions.create({
+				userId: user.id,
+				tokenHash: tokens.hash(refreshToken),
+				expiresAt: new Date(Date.now() + refreshTtlMs),
+			});
 
-            return {
-                user: { id: user.id, email: user.email },
-                accessToken,
-                refreshToken
-            }
-        },
+			return {
+				user: { id: user.id, email: user.email },
+				accessToken: tokens.signAccess(user.id),
+				refreshToken,
+			};
+		},
 
-        async refresh(refreshToken) {
-            const userId = tokenVerify.verifyRefreshToken(refreshToken)
-            const oldHash = refreshTokenHasher.hash(refreshToken)
-            const session = await sessions.getByHash(oldHash)
-            if (!session || session.userId !== userId || session.expiresAt <= new Date()) {
-                throw new Error("INVALID_REFRESH_TOKEN")
-            }
+		async refresh(refreshToken) {
+			const userId = tokens.verifyRefresh(refreshToken);
+			const oldHash = tokens.hash(refreshToken);
+			const session = await sessions.getByHash(oldHash);
+			if (
+				!session ||
+				session.userId !== userId ||
+				session.expiresAt <= new Date()
+			) {
+				throw new Error("INVALID_REFRESH_TOKEN");
+			}
 
-            const user = await repository.getById(userId)
-            if (!user) {
-                throw new Error("INVALID_REFRESH_TOKEN")
-            }
+			const user = await users.getById(userId);
+			if (!user) {
+				throw new Error("INVALID_REFRESH_TOKEN");
+			}
 
-            const newRefreshToken = tokenSign.signRefreshToken(userId)
-            const accessToken = tokenSign.signAccessToken(userId)
-            const rotated = await sessions.rotate(
-                oldHash,
-                refreshTokenHasher.hash(newRefreshToken),
-                new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-            )
-            if (!rotated) {
-                throw new Error("INVALID_REFRESH_TOKEN")
-            }
+			const newRefreshToken = tokens.signRefresh(userId);
+			const rotated = await sessions.rotate(
+				oldHash,
+				tokens.hash(newRefreshToken),
+				new Date(Date.now() + refreshTtlMs),
+			);
+			if (!rotated) {
+				throw new Error("INVALID_REFRESH_TOKEN");
+			}
 
-            return {
-                accessToken,
-                refreshToken: newRefreshToken
-            }
-        },
+			return {
+				accessToken: tokens.signAccess(user.id),
+				refreshToken: newRefreshToken,
+			};
+		},
 
-        async logout(refreshToken) {
-            if (refreshToken) {
-                await sessions.deleteByHash(refreshTokenHasher.hash(refreshToken))
-            }
-        },
+		async logout(refreshToken) {
+			if (refreshToken) {
+				await sessions.deleteByHash(tokens.hash(refreshToken));
+			}
+		},
 
-        async me(userId) {
-            const user = await repository.getById(userId)
-            if (!user) throw new Error("USER_NOT_FOUND")
-            return { id: user.id, email: user.email }
-        }
-    }
+		async me(userId) {
+			const user = await users.getById(userId);
+			if (!user) throw new Error("UNAUTHORIZED");
+			return { id: user.id, email: user.email };
+		},
+	};
 }
