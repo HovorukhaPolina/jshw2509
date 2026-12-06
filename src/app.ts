@@ -4,6 +4,7 @@ import express from "express";
 import type { Config } from "./config.js";
 import { createContainer } from "./container.js";
 import { ROUTES } from "./shared/constants/routes.js";
+import { errorHandler } from "./transport/middlewares/error-handler.js";
 
 export function createApp(config: Config) {
 	const { routers } = createContainer(config);
@@ -16,5 +17,7 @@ export function createApp(config: Config) {
 	app.use(ROUTES.POSTS, routers.post);
 	app.use(ROUTES.CATEGORIES, routers.category);
 	app.use(ROUTES.AUTH, routers.auth);
+
+	app.use(errorHandler);
 	return app;
 }

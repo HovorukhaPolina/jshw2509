@@ -1,5 +1,6 @@
 import type { CategoryRepository } from "../domain/category/repository.js";
 import type { PostRepository } from "../domain/post/repository.js";
+import { ConflictError, NotFoundError } from "../shared/error.js";
 import type { CreatePostInput, PostService } from "./post/post.types.js";
 
 export function createPostService(
@@ -11,8 +12,10 @@ export function createPostService(
 			return repository.getAll(categoryId, take);
 		},
 
-		getPostById(id: number) {
-			return repository.getById(id);
+		async getPostById(id: number) {
+			const post = await repository.getById(id);
+			if (!post) throw new NotFoundError("post");
+			return post;
 		},
 
 		async createPost(input: CreatePostInput) {
@@ -20,13 +23,13 @@ export function createPostService(
 			const category = await categoryRepository.getById(input.categoryId);
 
 			if (!category) {
-				return undefined;
+				throw new NotFoundError("category");
 			}
 
 			const duplicate = await repository.findByName(name);
 
 			if (duplicate) {
-				return null;
+				throw new ConflictError("post");
 			}
 
 			return repository.createPost({

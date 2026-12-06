@@ -1,4 +1,10 @@
 import type { AuthService, AuthServiceDeps } from "./auth.types.js";
+import {
+	ConflictError,
+	InvalidDataError,
+	NotFoundError,
+	UnauthorizedError,
+} from "../../shared/error.js";
 
 export function createAuthService({
 	users,
@@ -12,7 +18,7 @@ export function createAuthService({
 			const email = input.email.trim().toLowerCase();
 			const existingUser = await users.getByEmail(email);
 			if (existingUser) {
-				throw new Error("EMAIL_ALREADY_EXISTS");
+				throw new ConflictError("email");
 			}
 
 			const passwordHash = await passwords.hash(input.password);
@@ -27,7 +33,7 @@ export function createAuthService({
 				!user ||
 				!(await passwords.verify(user.passwordHash, input.password))
 			) {
-				throw new Error("INVALID_DATA");
+				throw new InvalidDataError("user");
 			}
 
 			const refreshToken = tokens.signRefresh(user.id);
@@ -53,12 +59,12 @@ export function createAuthService({
 				session.userId !== userId ||
 				session.expiresAt <= new Date()
 			) {
-				throw new Error("INVALID_REFRESH_TOKEN");
+				throw new UnauthorizedError("user");
 			}
 
 			const user = await users.getById(userId);
 			if (!user) {
-				throw new Error("INVALID_REFRESH_TOKEN");
+				throw new UnauthorizedError("user");
 			}
 
 			const newRefreshToken = tokens.signRefresh(userId);
@@ -68,7 +74,7 @@ export function createAuthService({
 				new Date(Date.now() + refreshTtlMs),
 			);
 			if (!rotated) {
-				throw new Error("INVALID_REFRESH_TOKEN");
+				throw new UnauthorizedError("user");
 			}
 
 			return {
@@ -85,7 +91,7 @@ export function createAuthService({
 
 		async me(userId) {
 			const user = await users.getById(userId);
-			if (!user) throw new Error("UNAUTHORIZED");
+			if (!user) throw new NotFoundError("user");
 			return { id: user.id, email: user.email };
 		},
 	};

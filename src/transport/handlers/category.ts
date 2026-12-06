@@ -13,77 +13,43 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function parsePositiveInteger(value: string): number | undefined {
-	if (!/^[1-9]\d*$/.test(value)) {
-		return undefined;
-	}
-
+	if (!/^[1-9]\d*$/.test(value)) return undefined;
 	const parsed = Number(value);
 	return Number.isSafeInteger(parsed) ? parsed : undefined;
 }
 
-export function createCategoryHandler(
-	service: CategoryService,
-): CategoryHandlers {
+export function createCategoryHandler(service: CategoryService): CategoryHandlers {
 	return {
 		async getCategories(_req, res) {
-			try {
-				const categories = await service.getCategories();
-				return res.status(200).json(categories);
-			} catch (error) {
-				console.error(error);
-				return res.status(500).json({ message: "Server error" });
-			}
+			const categories = await service.getCategories();
+			return res.status(200).json(categories);
 		},
 
 		async getCategoryById(req, res) {
-			try {
-				const param = req.params.id;
-				const id =
-					typeof param === "string" ? parsePositiveInteger(param) : undefined;
-				if (id === undefined) {
-					return res
-						.status(400)
-						.json({ message: "Id must be a positive integer" });
-				}
-
-				const category = await service.getCategoryById(id);
-				if (!category) {
-					return res.status(404).json({ message: "Category not found" });
-				}
-
-				return res.status(200).json(category);
-			} catch (error) {
-				console.error(error);
-				return res.status(500).json({ message: "Server error" });
+			const param = req.params.id;
+			const id = typeof param === "string" ? parsePositiveInteger(param) : undefined;
+			if (id === undefined) {
+				return res.status(400).json({ message: "Id must be a positive integer" });
 			}
+
+			const category = await service.getCategoryById(id);
+			return res.status(200).json(category);
 		},
 
 		async createCategory(req, res) {
-			try {
-				const body: unknown = req.body;
-				if (
-					!isObject(body) ||
-					Object.keys(body).some((key) => key !== "name")
-				) {
-					return res.status(422).json({ message: "Invalid category data" });
-				}
-
-				const name = body.name;
-				if (typeof name !== "string" || !name.trim()) {
-					return res.status(422).json({ message: "Invalid category data" });
-				}
-
-				const request: CreateCategoryRequest = { name };
-				const category = await service.createCategory(request);
-				if (!category) {
-					return res.status(409).json({ message: "Category already exists" });
-				}
-
-				return res.status(201).json(category);
-			} catch (error) {
-				console.error(error);
-				return res.status(500).json({ message: "Server error" });
+			const body: unknown = req.body;
+			if (!isObject(body) || Object.keys(body).some((key) => key !== "name")) {
+				return res.status(422).json({ message: "Invalid category data" });
 			}
+
+			const name = body.name;
+			if (typeof name !== "string" || !name.trim()) {
+				return res.status(422).json({ message: "Invalid category data" });
+			}
+
+			const request: CreateCategoryRequest = { name };
+			const category = await service.createCategory(request);
+			return res.status(201).json(category);
 		},
 	};
 }
